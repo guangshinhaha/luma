@@ -1,0 +1,11 @@
+Luma 1.0 • Third-party components
+
+The local model is Qwen3-1.7B by the Qwen team, distributed as a Q4_K_M
+GGUF quantization by Unsloth. Luma redistributes the quantized data unchanged
+under Apache License 2.0. See Apache-2.0.txt.
+https://huggingface.co/Qwen/Qwen3-1.7B
+https://huggingface.co/unsloth/Qwen3-1.7B-GGUF
+
+The inference helper is statically linked with llama.cpp b6000 and ggml.
+See llama-license.txt for the MIT license and copyright notice.
+https://github.com/ggml-org/llama.cpp/tree/b6000

@@ -1,0 +1,9 @@
+.build/
+.local/
+.DS_Store
+Luma.app/
+.swiftpm/
+dist/
+*.dmg
+*.gguf
+__pycache__/
