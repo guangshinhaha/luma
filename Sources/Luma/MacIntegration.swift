@@ -36,6 +36,22 @@ import UserNotifications
 
 final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationPresenter()
+    @MainActor private var handler: ((String, UUID?) -> Void)?
+    @MainActor private var pending: (String, UUID?)?
+    @MainActor func receive(_ action: @escaping (String, UUID?) -> Void) {
+        handler = action
+        if let pending { self.pending = nil; action(pending.0, pending.1) }
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        let id = ((info["task"] ?? info["chat"]) as? String).flatMap(UUID.init(uuidString:))
+        Task { @MainActor in
+            if let handler { handler(response.actionIdentifier, id) }
+            else { pending = (response.actionIdentifier, id) }
+            completionHandler()
+        }
+    }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])

@@ -7,12 +7,14 @@
 <key>CFBundleDisplayName</key><string>Luma</string>
 <key>CFBundleIdentifier</key><string>studio.luma.personal-assistant</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>1.1</string>
 <key>CFBundleIconFile</key><string>Luma.icns</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSCalendarsFullAccessUsageDescription</key><string>Include today's meetings in your daily plan. Luma only reads events when you request your plan.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Show meetings in Briefing, plan focus time and provide optional meeting alerts. Luma does not edit calendar events.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Suggest open Apple Reminders in your briefing. Luma only reads titles and due dates and never edits your reminders.</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSAppleEventsUsageDescription</key><string>When you connect Apple Mail, Luma asks Mail for the subject, sender, date and read status of up to 12 inbox messages. It does not send or edit mail.</string>
 </dict>
 </plist>

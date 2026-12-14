@@ -3,7 +3,7 @@ import AppKit
 import UserNotifications
 
 @main @MainActor struct LumaApp: App {
-    @State private var store = CommandLine.arguments.contains("--snapshot") ? Store(url: URL.temporaryDirectory.appending(path: UUID().uuidString + "/library.json")) : Store()
+    @State private var store = CommandLine.arguments.contains(where: { ["--snapshot","--icon"].contains($0) }) ? Store(url: URL.temporaryDirectory.appending(path: UUID().uuidString + "/library.json")) : Store()
     @Environment(\.openWindow) private var openWindow
     init() {
         if CommandLine.arguments.contains("--icon") {
@@ -28,7 +28,7 @@ import UserNotifications
             Root(store: store)
                 .frame(minWidth: 860, minHeight: 610)
                 .preferredColorScheme(.light)
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.stop() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.stopWeb(); store.stopLocal() }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1130, height: 766)
@@ -54,6 +54,8 @@ import UserNotifications
         MenuBarExtra("Luma", systemImage: "sun.max") {
             Button("Open Luma") { show {} }
             Button("New Chat") { show { store.newChat() } }
+            Button("Briefing") { show { store.navigate(.briefing) } }
+            Button("Work") { show { store.navigate(.work) } }
             Button("Quick Note…") { show { store.panel = .note(Note(title: "")) } }
             Button("Add Task…") { show { store.panel = .task(Todo(title: "")) } }
             Divider()
@@ -79,7 +81,9 @@ import UserNotifications
                 Ink.canvas
                 switch store.route {
                 case .home: Home(store: store)
-                case .chat: Conversation(store: store).padding(.top, 55)
+                case .briefing: BriefingView(store: store).padding(.top, 52)
+                case .work: WorkView(store: store).padding(.top, 52)
+                case .chat: ChatWithBrowser(store: store).padding(.top, 55)
                 default: Workspace(store: store).padding(.top, 52)
                 }
                 HStack(spacing: 6) {
@@ -90,16 +94,28 @@ import UserNotifications
                     if let chat = store.chat {
                         Text(chat.title).font(TypeScale.label).lineLimit(1).padding(.leading, 6)
                         Spacer()
+                        if let agent = store.browser, agent.chatID == chat.id {
+                            Button { store.showBrowser.toggle() } label: {
+                                Label(store.showBrowser ? "Chat" : "Browser", systemImage: store.showBrowser ? "bubble.left" : "globe")
+                                    .font(TypeScale.small).padding(7)
+                            }.buttonStyle(HoverStyle()).foregroundStyle(Ink.blue)
+                        }
                         Menu { ChatActions(store: store, chat: chat) } label: {
                             Image(systemName: "ellipsis").frame(width: 30, height: 30)
                         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Chat options")
                     } else {
                         Spacer()
                         if store.route == .home {
+                            if store.inboxCount > 0 {
+                                Button { store.navigate(.briefing) } label: {
+                                    Label("\(store.inboxCount) for you", systemImage: "sun.horizon")
+                                        .font(TypeScale.small).padding(7).background(.white.opacity(0.6), in: Capsule())
+                                }.buttonStyle(.plain)
+                            }
                             Button { store.panel = .settings } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "lock").font(.system(size: 12))
-                                    Text("On device").font(TypeScale.small)
+                                    Text("Local model").font(TypeScale.small)
                                 }.padding(.horizontal, 9).padding(.vertical, 6)
                             }.buttonStyle(HoverStyle()).help("Privacy and model settings")
                         }
@@ -113,7 +129,22 @@ import UserNotifications
         }
         .ignoresSafeArea()
         .onAppear {
+            store.startSecretary()
             let opener = openWindow
+            NotificationPresenter.shared.receive { action, id in
+                let item = store.library.tasks.first(where: { $0.id == id && !$0.done })
+                if action == "COMPLETE", let item { store.toggle(item); return }
+                if action == "SNOOZE", let item { store.snooze(item); return }
+                opener(id: "luma")
+                NSApp.activate(ignoringOtherApps: true)
+                store.tick()
+                if let id, store.library.chats.contains(where: { $0.id == id }) {
+                    store.navigate(.chat(id))
+                    return
+                }
+                store.navigate(.briefing)
+                if let item { store.panel = .task(item) }
+            }
             QuickAccess.shared.open = {
                 opener(id: "luma")
                 NSApp.activate(ignoringOtherApps: true)
@@ -124,7 +155,7 @@ import UserNotifications
             }
         }
         .foregroundStyle(Ink.primary).tint(Ink.blue)
-        .sheet(item: $store.panel) { panel in Sheet(store: store, panel: panel).preferredColorScheme(.light) }
+        .sheet(item: $store.panel, onDismiss: { store.reviewing = nil }) { panel in Sheet(store: store, panel: panel).preferredColorScheme(.light) }
         .alert("Luma", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
         } message: { Text(store.error ?? "") }
@@ -172,9 +203,14 @@ struct WindowDrag: NSViewRepresentable {
                 .background(Ink.accent, in: RoundedRectangle(cornerRadius: Layout.pill))
                 .shadow(color: Ink.blue.opacity(0.18), radius: 4, y: 2).padding(.bottom, 10)
             row("magnifyingglass", "Search", shortcut: "⌘K") { store.panel = .search }
+            row("sun.horizon", "Briefing", .briefing, shortcut: store.inboxCount > 0 ? String(store.inboxCount) : "") { store.navigate(.briefing) }
+            row("tray.full", "Work", .work, shortcut: store.workUnread > 0 ? String(store.workUnread) : "") { store.navigate(.work) }
             row("checkmark.circle", "Tasks", .tasks, shortcut: count) { store.navigate(.tasks) }
             row("note.text", "Notes", .notes) { store.navigate(.notes) }
             row("folder", "Files", .files) { store.navigate(.files) }
+            if let id = store.webJob, id != store.route.chatID {
+                row("globe", "Web task", shortcut: "Live") { store.navigate(.chat(id)); store.showBrowser = true }
+            }
             Divider().padding(.horizontal, 8).padding(.vertical, 17)
             Text("Recent chats").captionStyle().padding(.horizontal, 12).padding(.bottom, 8)
             ScrollView {
@@ -189,7 +225,7 @@ struct WindowDrag: NSViewRepresentable {
                                 if chat.pinned { Image(systemName: "pin.fill").foregroundStyle(Ink.blue).font(.caption) }
                                 Text(chat.title).lineLimit(1)
                                 Spacer(minLength: 0)
-                                if chat.id == store.generating { ProgressView().controlSize(.mini) }
+                                if store.busy(chat.id) { ProgressView().controlSize(.mini) }
                             }.padding(.horizontal, 12).frame(height: 33)
                         }.buttonStyle(HoverStyle()).background(store.route == .chat(chat.id) ? Ink.selected : .clear, in: RoundedRectangle(cornerRadius: 9))
                             .contextMenu { ChatActions(store: store, chat: chat) }

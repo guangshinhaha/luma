@@ -9,11 +9,17 @@ extension String {
 
 struct Message: Identifiable, Codable, Equatable {
     var id = UUID()
+    var sent: Date? = Date()
     var user = false
     var text: String
     var sources: [String] = []
+    var skipSuggestions: Bool?
+    var web: WebReport?
     var taskID: UUID?
     var noteID: UUID?
+    var workContext: Bool?
+    var model: String?
+    var reviewCommitment: Bool?
 }
 struct Chat: Identifiable, Codable {
     var id = UUID()
@@ -28,11 +34,14 @@ struct Todo: Identifiable, Codable, Equatable {
     var due: Date?
     var done = false
     var alert: Bool?
+    var cadence: Cadence?
+    var workID: UUID?
+    var lastPing: Date?
     var dueText: String {
         guard let due else { return "" }
         return due.formatted(date: .abbreviated, time: alert == true ? .shortened : .omitted)
     }
-    var overdue: Bool { !done && (due.map { $0 < Calendar.current.startOfDay(for: Date()) } ?? false) }
+    var overdue: Bool { !done && (due.map { $0 < (alert == true ? Date() : Calendar.current.startOfDay(for: Date())) } ?? false) }
 }
 struct Note: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -48,6 +57,10 @@ struct Library: Codable {
     var name = NSUserName().capitalized
     var instructions = ""
     var calendar = false
+    var preferences: SecretaryPreferences?
+    var watches: [PageWatch]?
+    var schedules: [ResearchSchedule]?
+    var connections: [WorkConnection]?
 
     var recent: [Chat] {
         chats.sorted { $0.pinned == $1.pinned ? $0.modified > $1.modified : $0.pinned }
@@ -69,43 +82,20 @@ struct Library: Codable {
 
 enum Intent: Equatable {
     case task(Todo), note(Note), tasks, notes, day, help, chat
+    case reminders, edit(ReminderEdit)
     static func parse(_ input: String, now: Date = Date()) -> Intent {
         let value = input.clean
         let key = value.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "?.!"))
         switch key {
         case "plan my day", "my day", "today", "what's on my agenda", "/today", "what's on my calendar today": return .day
         case "show my tasks", "list tasks", "my tasks", "list my tasks", "/tasks", "what are my tasks": return .tasks
+        case "show my reminders", "show active reminders", "list reminders", "my reminders", "what reminders do i have", "what reminders do i have scheduled", "/reminders", "/upcoming": return .reminders
         case "show my notes", "list notes", "my notes", "list my notes", "/notes": return .notes
         case "help", "/help", "what can you do": return .help
         default: break
         }
-        for prefix in ["/task ", "task:", "add task:", "add a task to ", "create a task to ", "remind me to ", "remind me tomorrow to ", "remind me today to "] where value.lowercased().hasPrefix(prefix) {
-            var title = String(value.dropFirst(prefix.count)).clean
-            var due: Date?
-            var time: (Int, Int)?
-            if let match = title.lowercased().firstMatch(of: #/ at ([0-9]{1,2})(?::([0-9]{2}))? ?(am|pm)?$/#),
-               var hour = Int(match.1), let minute = Int(match.2 ?? "00"), minute < 60,
-               match.3 == nil ? hour < 24 : (1...12).contains(hour) {
-                if let meridiem = match.3 { hour = hour % 12 + (meridiem == "pm" ? 12 : 0) }
-                time = (hour, minute)
-                title = String(title.dropLast(match.0.count)).clean
-            }
-            for (word, offset) in [("tomorrow",1), ("today",0)] {
-                if title.lowercased().hasSuffix(" " + word) {
-                    title = String(title.dropLast(word.count + 1)).clean
-                    due = Calendar.current.date(byAdding: .day, value: offset, to: now)
-                } else if prefix.contains(word) {
-                    due = Calendar.current.date(byAdding: .day, value: offset, to: now)
-                }
-            }
-            if let (hour, minute) = time {
-                let calendar = Calendar.current
-                let explicitDay = due != nil
-                due = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: due ?? now)
-                if !explicitDay, let date = due, date <= now { due = calendar.date(byAdding: .day, value: 1, to: date) }
-            }
-            if !title.isEmpty { return .task(Todo(title: title, due: due, alert: time == nil ? nil : true)) }
-        }
+        if let edit = ReminderEdit.parse(value) { return .edit(edit) }
+        if let item = Secretary.readTask(value, now: now) { return .task(item) }
         for prefix in ["/note ", "note:", "take a note:", "save a note:", "remember that "] where value.lowercased().hasPrefix(prefix) {
             let text = String(value.dropFirst(prefix.count)).clean
             if !text.isEmpty {
@@ -120,6 +110,7 @@ struct Attachment: Identifiable, Equatable {
     var id = UUID()
     var title: String
     var content: String
+    var work = false
 }
 
 enum Prompt {

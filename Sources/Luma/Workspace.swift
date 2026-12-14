@@ -123,22 +123,30 @@ import SwiftUI
     var body: some View {
         HStack(spacing: 8) {
             IconButton(item.done ? "checkmark.circle.fill" : "circle", item.done ? "Reopen" : "Complete", size: 19) {
-                var copy = item
-                copy.done.toggle()
-                store.upsert(copy)
+                store.toggle(item)
             }.foregroundStyle(item.done ? Ink.good : Ink.blue)
             Button { store.panel = .task(item) } label: {
                 HStack {
                     Text(item.title).font(TypeScale.label).strikethrough(item.done).multilineTextAlignment(.leading).lineLimit(3)
                     Spacer(minLength: 10)
+                    if let cadence = item.cadence { Image(systemName: "repeat").help(cadence.rawValue) }
                     if item.due != nil {
                         Label(item.dueText, systemImage: item.alert == true ? "bell" : "calendar")
                             .font(TypeScale.small).foregroundStyle(item.overdue ? Color.red : Ink.muted)
                     }
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
+            if !item.done {
+                if let id = item.workID, store.library.chats.contains(where: { $0.id == id }) {
+                    Button(store.busy(id) ? "Working…" : "View work") { store.navigate(.chat(id)) }
+                        .font(TypeScale.small).buttonStyle(.link)
+                } else {
+                    IconButton("sparkles", "Ask Luma to work on this task", size: 15) { store.panel = .delegate(item) }.foregroundStyle(Ink.blue)
+                }
+                IconButton("clock.arrow.circlepath", "Remind me in 10 minutes", size: 14) { store.snooze(item) }.foregroundStyle(Ink.muted)
+            }
             IconButton("trash", "Delete task", size: 13) {
-                store.ask("Delete “\(item.title)”?") { if item.alert == true { Alerts.cancel(item) }; store.library.tasks.removeAll { $0.id == item.id } }
+                store.ask("Delete “\(item.title)”?") { if store.canNotify { Alerts.cancel(item) }; store.library.tasks.removeAll { $0.id == item.id } }
             }.foregroundStyle(Ink.muted)
         }.padding(12).card(radius: 12)
     }

@@ -1,4 +1,4 @@
-Luma 1.0 • Third-party components
+Luma 1.1 • Third-party components
 
 The local model is Qwen3-1.7B by the Qwen team, distributed as a Q4_K_M
 GGUF quantization by Unsloth. Luma redistributes the quantized data unchanged

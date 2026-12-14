@@ -27,6 +27,8 @@ import SwiftUI
                     Color.clear.frame(height: geo.size.height * 0.205)
                 }.padding(.horizontal, 40).frame(maxWidth: Layout.column + 80)
             }.frame(width: geo.size.width, height: geo.size.height)
+        }.overlay(alignment: .bottom) {
+            if let task = store.checkIn { CheckIn(store: store, task: task).padding(.horizontal, 20).padding(.bottom, 24) }
         }.overlay { if dropping { RoundedRectangle(cornerRadius: 20).stroke(Ink.blue, style: StrokeStyle(lineWidth: 3, dash: [8])).padding(8) } }
         .dropDestination(for: URL.self) { urls, _ in
             store.attach(urls.filter(\.isFileURL)); return true
@@ -34,14 +36,25 @@ import SwiftUI
     }
     @ViewBuilder var suggestions: some View {
         HStack(spacing: 10) {
-            if !store.draft.clean.isEmpty {
+            if store.draft.clean.lowercased().hasPrefix("/openai") {
+                Label("OpenAI · Review before sending",systemImage:"cloud").font(TypeScale.small).foregroundStyle(Ink.blue)
+                    .padding(.horizontal,14).frame(height:36).background(.white.opacity(0.85),in:Capsule())
+            } else if store.attachments.isEmpty && WebPlan.parse(store.draft) != nil {
+                Label(store.webAllowed ? "Web task · Click the globe to keep this offline" : "Web tasks are off · Use /local to stay offline", systemImage: "globe")
+                    .font(TypeScale.small).foregroundStyle(Ink.blue)
+                    .padding(.horizontal, 14).frame(height: 36).background(.white.opacity(0.85), in: Capsule())
+            } else if !store.draft.clean.isEmpty {
                 Text("Return to send   ·   Shift + Return for a new line")
                     .font(TypeScale.small).foregroundStyle(Ink.muted)
                     .padding(.horizontal, 14).frame(height: 36).background(.white.opacity(0.74), in: Capsule())
             } else if store.attachments.isEmpty {
                 suggestion("calendar", "Plan my day", Ink.blue) { store.send("Plan my day") }
                 suggestion("doc.text", "Summarize a file", Color(0x8256CC)) { store.pick(summarize: true) }
-                suggestion("pencil.line", "Take a note", Color(0xBC712D)) { store.panel = .note(Note(title: "")) }
+                if store.webAllowed {
+                    suggestion("globe", "Browse the web", Ink.good) { store.draft = "/web "; store.focus += 1 }
+                } else {
+                    suggestion("sun.horizon", "Briefing", Ink.good) { store.navigate(.briefing) }
+                }
             } else {
                 suggestion("doc.text", "Summarize", Ink.blue) { store.send("Summarize the attached material in five concise bullet points.") }
                 suggestion("checklist", "Action items", Color(0x8256CC)) { store.send("Extract action items and any stated owners and dates. Do not invent missing details.") }
@@ -105,12 +118,18 @@ import SwiftUI
 
     var actionPicker: some View {
         VStack(spacing: 2) {
-            ForEach([["calendar", "Plan my day", "/today"], ["plus.circle", "Add a task", "/task "], ["pencil.line", "Save a note", "/note "], ["checklist", "Show open tasks", "/tasks"], ["note.text", "List notes", "/notes"]], id: \.self) { row in
+            ForEach([["calendar", "Plan my day", "/today"], ["plus.circle", "Add a task", "/task "], ["pencil.line", "Save a note", "/note "], ["checklist", "Show open tasks", "/tasks"], ["tray.full", "Work briefing", "/work"], ["note.text", "List notes", "/notes"]], id: \.self) { row in
                 option(row[0], row[1]) {
                     actions = false
                     store.draft = row[2] + (row[2].hasSuffix(" ") ? store.draft : "")
                     focused = true
                 }
+            }
+            if store.webAllowed && store.attachments.isEmpty {
+                option("calendar.badge.clock","Schedule research") { actions = false; store.draft = "/schedule " + store.draft; focused = true }
+            }
+            if store.online && store.attachments.isEmpty {
+                option("cloud","Ask OpenAI…") { actions = false; store.send("/openai " + store.draft) }
             }
         }.padding(8).frame(width: 210)
     }
@@ -168,7 +187,14 @@ import SwiftUI
                     }.padding(.horizontal, 8).frame(height: 32)
                 }.buttonStyle(HoverStyle())
                     .popover(isPresented: $actions, arrowEdge: .bottom) { actionPicker }
-                Spacer()
+                if store.attachments.isEmpty && store.webAllowed {
+                    let active = WebPlan.parse(store.draft) != nil || store.draft.hasPrefix("/web")
+                    IconButton("globe", active ? "Web task · Click to keep this offline" : "Ask Luma to browse", size: 16) {
+                        store.draft = WebPlan.toggle(store.draft)
+                        focused = true
+                    }.foregroundStyle(active ? Ink.blue : Ink.muted).background(active ? Ink.selected : .clear, in: Circle())
+                }
+                Spacer(minLength: 1)
                 if store.working { ProgressView().controlSize(.small) }
                 if let id = store.generating, id != store.route.chatID {
                     Button("View response") { store.navigate(.chat(id)) }.buttonStyle(.plain).captionStyle()
@@ -196,11 +222,24 @@ import SwiftUI
     var body: some View {
         VStack(spacing: 0) {
             Divider()
+            if let task = store.library.tasks.first(where: { $0.workID == store.route.chatID }) {
+                HStack {
+                    Image(systemName: task.done ? "checkmark.circle.fill" : "checkmark.circle").foregroundStyle(Ink.blue)
+                    Text(task.title).lineLimit(1).font(TypeScale.label)
+                    Spacer()
+                    Button(task.done ? "Reopen" : "Mark done") { store.toggle(task) }.disabled(store.generating == store.route.chatID)
+                }.padding(10).background(Ink.rail)
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 26) {
                         ForEach(store.chat?.messages ?? []) { message in
                             Bubble(store: store, message: message)
+                            if message.user {
+                                ForEach(store.suggestions.filter { $0.messageID == message.id }) {
+                                    CommitmentCard(store: store, suggestion: $0)
+                                }
+                            }
                         }
                         if store.generating == store.route.chatID {
                             HStack(alignment: .top, spacing: 12) {
@@ -208,7 +247,7 @@ import SwiftUI
                                 if store.partial.isEmpty {
                                     HStack(spacing: 9) {
                                         ProgressView().controlSize(.small)
-                                        Text("Working on this Mac…").foregroundStyle(Ink.muted)
+                                        Text(store.browser?.chatID == store.generating && store.browser?.automated == true ? store.browser?.status ?? "Browsing…" : (store.cloudModel == nil ? "Working on this Mac…" : "Waiting for OpenAI…")).foregroundStyle(Ink.muted)
                                     }.padding(.top, 4)
                                 }
                                 else { Text(store.partial).font(TypeScale.body).lineSpacing(5).textSelection(.enabled) }
@@ -234,7 +273,7 @@ import SwiftUI
                     }
             }
             Composer(store: store).frame(maxWidth: Layout.column).padding(.horizontal, 38).padding(.top, 10)
-            Text("Luma runs locally and can make mistakes. Check important details.").captionStyle().padding(.vertical, 12)
+            Text(store.draft.clean.lowercased().hasPrefix("/openai") ? "OpenAI · Review before sending" : WebPlan.parse(store.draft) != nil && store.attachments.isEmpty ? (store.webAllowed ? "Web task · Click the globe to keep this offline" : "Web tasks are off · Use /local to stay offline") : "AI can make mistakes. Check important details.").captionStyle().padding(.vertical, 12)
         }.dropDestination(for: URL.self) { urls, _ in store.attach(urls.filter(\.isFileURL)); return true }
     }
 }
@@ -242,11 +281,27 @@ import SwiftUI
 @MainActor struct Bubble: View {
     var store: Store
     let message: Message
+    @AppStorage("openaiKeySaved") private var hasKey = false
+    var comparison: CloudDraft? {
+        guard hasKey, store.online, message.workContext != true, message.model == nil,
+              message.noteID == nil, message.taskID == nil else { return nil }
+        if let report = message.web { return report.sources.isEmpty ? nil : CloudDraft(report:report) }
+        guard let conversation = store.chat?.messages, let i = conversation.firstIndex(where:{ $0.id == message.id }),
+              i > 0, conversation[i - 1].user, conversation[i - 1].sources.isEmpty, conversation[i - 1].workContext != true else { return nil }
+        return CloudDraft(question:conversation[i - 1].text)
+    }
+    private var formatted: AttributedString {
+        var rich = (try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(message.text)
+        // Only source cards can open a website. A model can quote untrusted text.
+        rich.link = nil
+        return rich
+    }
     var body: some View {
         if message.user {
             HStack {
                 Spacer(minLength: 44)
                 VStack(alignment: .trailing, spacing: 6) {
+                    if message.model != nil { Label("Sent to OpenAI",systemImage:"cloud").captionStyle() }
                     ForEach(Array(message.sources.enumerated()), id: \.offset) { _, name in Label(name, systemImage: "paperclip").captionStyle() }
                     Text(message.text).textSelection(.enabled).font(TypeScale.body).lineSpacing(4)
                 }.padding(.horizontal, 16).padding(.vertical, 12).background(Ink.selected, in: RoundedRectangle(cornerRadius: 17))
@@ -255,9 +310,16 @@ import SwiftUI
             HStack(alignment: .top, spacing: 12) {
                 Bloom(size: 27)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Luma").font(.system(size: 15, weight: .semibold)).padding(.top, 4)
-                    Text((try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(message.text))
+                    Text(message.model.map { "OpenAI · " + $0 } ?? "Luma").font(.system(size: 15, weight: .semibold)).padding(.top, 4)
+                    if message.reviewCommitment == true {
+                        Label("Review this draft. It may promise something you haven’t agreed to.",systemImage:"exclamationmark.triangle")
+                            .font(TypeScale.label).foregroundStyle(Color(0x99520C)).padding(10).background(Color(0xFFF4DE),in:RoundedRectangle(cornerRadius:10))
+                    }
+                    Text(formatted)
                         .textSelection(.enabled).font(TypeScale.body).lineSpacing(5)
+                    if let report = message.web {
+                        WebResults(store: store, report: report)
+                    }
                     if let task = store.library.tasks.first(where: { $0.id == message.taskID }) {
                         TaskRow(store: store, item: task)
                     }
@@ -267,6 +329,9 @@ import SwiftUI
                         }.buttonStyle(.plain)
                     }
                     HStack(spacing: 1) {
+                        if let proposal = comparison {
+                            IconButton("cloud","Compare with OpenAI…",size:14) { store.panel = .openAI(proposal) }.disabled(store.generating != nil)
+                        }
                         IconButton("doc.on.doc", "Copy", size: 13) { store.copy(message.text) }
                         IconButton("note.text.badge.plus", "Save as note", size: 14) {
                             store.panel = .note(Note(title: store.chat?.title ?? "", body: message.text))

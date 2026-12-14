@@ -35,3 +35,21 @@ Bloom uses twelve ellipses rotated in 30° increments. Each ellipse uses a diago
 | pill | 10 pt corner radius for compact controls |
 
 The main window opens at 1130 × 766 pt with an 860 × 610 pt minimum. Its home column uses 40 pt side gutters. The greeting and flower shrink at compact sizes. Primary commands use both symbols and labels. The composer has a 22 pt radius and two soft navy shadows. A light appearance is intentional across macOS appearance settings.
+
+## Assistant and work states
+
+Briefing, Work and the browser use the same rail and canvas tokens as chat. Briefing reuses the lake art behind its date and counts with a left-to-right fade. A single check-in on Home leaves the composer clear. A small count beside Briefing groups due tasks, follow-ups and unread research results.
+
+| State | Treatment |
+| --- | --- |
+| Suggested task | Sparkles symbol, blue label and a white card with Add, Edit and Dismiss |
+| Online request | Blue globe in the composer with an explicit review screen |
+| Browser in progress | Blue status dot, activity log, Take control and Stop |
+| Manual review | Green status dot and controls to read the page, watch it or review form fields |
+| Work connection | Provider symbol in a 38 pt tile, 11 pt corner radius, provider tint at 10% opacity |
+| Optional cloud answer | Cloud marker and model ID in the conversation |
+| Draft with a possible promise | Warning symbol, #99520C text on #FFF4DE |
+
+The browser takes 49% of the workspace above 835 pt of available content width. At smaller widths it replaces the conversation temporarily. Chat and Browser controls preserve the current page when switching. A browser session closes with the × control.
+
+Provider accents distinguish Google Workspace (#C75245), Microsoft 365 (blue), Apple Mail (#2586BF), published calendars (#8059B7), GitHub (primary) and the sample workspace (good). Provider names, data types, status labels and explicit action text accompany the colors.
