@@ -183,20 +183,42 @@ import WebKit
         store.sidebar = true
         try? await Task.sleep(for: .milliseconds(300))
         window.makeKeyAndOrderFront(nil)
+        let keyboard = ChatKeyboard(window: window)
+        keyboard.typeHelp()
+        try? await Task.sleep(for: .milliseconds(150))
+        guard let editor = window.firstResponder as? ChatInput.Editor,
+              let undo = editor.undoManager, undo.canUndo else { exit(63) }
+        undo.undo()
+        guard store.draft == editor.string, store.draft != "help", undo.canRedo else { exit(64) }
+        undo.redo()
+        guard store.draft == "help", editor.string == "help" else { exit(65) }
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        keyboard.pressReturn(shift: true)
+        guard store.draft == "he\nlp" else { exit(66) }
+        print("Undo, redo and insertion at the caret passed")
         store.draft = "First line"
         try? await Task.sleep(for: .milliseconds(200))
-        let multiline = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.shift], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
-        window.sendEvent(multiline)
+        keyboard.pressReturn(shift: true)
         try? await Task.sleep(for: .milliseconds(200))
         print("Multiline input:", store.draft.debugDescription)
         guard store.draft.contains(where: { $0.isNewline }) else { exit(8) }
         store.draft = "/task Prepare the launch brief tomorrow"
         try? await Task.sleep(for: .milliseconds(200))
-        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
-        window.sendEvent(event)
+        keyboard.pressReturn()
         try? await Task.sleep(for: .milliseconds(250))
         print("Return submitted task:", store.library.tasks.count == 1)
         guard store.library.tasks.count == 1 else { exit(5) }
+        // The home field was removed by Return. Send a second and third turn through
+        // the window so a broken focus handoff cannot pass by writing to store.draft.
+        let original = store.route
+        for turn in 2...3 {
+            keyboard.typeHelp()
+            guard store.draft == "help" else { print("Lost keyboard focus on turn", turn); exit(50) }
+            keyboard.pressReturn()
+            try? await Task.sleep(for: .milliseconds(200))
+            guard store.route == original, store.chat?.messages.count == turn * 2, store.draft.isEmpty else { exit(51) }
+        }
+        print("Keyboard follow-ups passed")
         store.send("/note Design critique\nReview the new icons with the team.")
         store.send("Plan my day")
         await capture("chat")
@@ -237,8 +259,12 @@ import WebKit
         }
         guard store.attachments.count == 1 else { exit(6) }
         await capture("attached")
-        store.send("What day is the launch? Answer with only the day of the week.")
+        store.draft = "What day is the launch? Answer with only the day of the week."
+        try? await Task.sleep(for: .milliseconds(150))
+        keyboard.pressReturn()
         await capture("thinking")
+        keyboard.press("/", code: 44)
+        keyboard.typeHelp()
         for _ in 0..<240 {
             if store.generating == nil { break }
             try? await Task.sleep(for: .milliseconds(500))
@@ -246,15 +272,114 @@ import WebKit
         let answer = store.chat?.messages.last?.text ?? ""
         print("Model response:", answer)
         await capture("answer")
-        guard answer.lowercased().contains("friday") else { exit(4) }
+        guard answer.lowercased().contains("friday"), store.draft == "/help", store.canSend else { exit(4) }
+        keyboard.pressReturn()
+        try? await Task.sleep(for: .milliseconds(200))
+        guard store.chat?.messages.suffix(2).first?.text == "/help", store.draft.isEmpty else { exit(60) }
         store.send("Write a very long fictional tale.")
         try? await Task.sleep(for: .milliseconds(260))
+        // Use a slash command so the attached document doesn't start a second inference.
+        keyboard.press("/", code: 44)
+        keyboard.typeHelp()
+        guard !store.canSend, store.draft == "/help" else { exit(52) }
+        keyboard.pressReturn()
+        guard store.draft == "/help" else { exit(53) }
         store.stop()
         print("Cancellation:", store.generating == nil)
-        guard store.chat?.messages.last?.text.contains("Stopped") == true else { exit(7) }
+        guard store.chat?.messages.last?.text.contains("Stopped") == true, store.canSend else { exit(7) }
+        keyboard.pressReturn()
+        try? await Task.sleep(for: .milliseconds(200))
+        guard store.chat?.messages.suffix(2).first?.text == "/help", store.draft.isEmpty else {
+            print("Submit after stop failed", store.draft, store.chat?.messages.suffix(2).map(\.text) ?? [])
+            exit(54)
+        }
+        store.newChat()
+        try? await Task.sleep(for: .milliseconds(200))
+        keyboard.typeHelp()
+        try? await Task.sleep(for: .milliseconds(150))
+        guard let home = keyboard.inputFrame else { exit(55) }
+        keyboard.click(at: NSPoint(x: home.maxX - 19, y: home.minY - 47)) // Send button
+        try? await Task.sleep(for: .milliseconds(250))
+        guard store.chat?.messages.count == 2, let chat = keyboard.inputFrame else { exit(56) }
+        keyboard.press("h", code: 4)
+        let route = store.route
+        store.newChat()
+        try? await Task.sleep(for: .milliseconds(200))
+        store.navigate(route)
+        try? await Task.sleep(for: .milliseconds(200))
+        keyboard.press("e", code: 14)
+        guard store.draft == "he" else { print("Lost restored draft"); exit(57) }
+        window.makeFirstResponder(nil)
+        try? await Task.sleep(for: .milliseconds(100))
+        keyboard.click(at: NSPoint(x: chat.midX, y: chat.maxY + 8)) // Blank padding above the text
+        try? await Task.sleep(for: .milliseconds(200))
+        keyboard.press("l", code: 37)
+        guard store.draft == "hel" else { print("Could not resume by clicking the composer"); exit(58) }
+        store.panel = .settings
+        try? await Task.sleep(for: .milliseconds(500))
+        store.panel = nil
+        try? await Task.sleep(for: .milliseconds(500))
+        keyboard.press("p", code: 35)
+        guard store.draft == "help" else { print("Lost input after closing a sheet"); exit(59) }
+        // Compact windows remove the chat while the browser is visible. Don't load any URL.
+        guard let id = route.chatID else { exit(61) }
+        store.browser = BrowserAgent(store: store, chatID: id, plan: WebPlan(goal: "Test", targets: []))
+        store.browser?.phase = .manual
+        store.showBrowser = true
+        try? await Task.sleep(for: .milliseconds(250))
+        store.closeBrowser()
+        try? await Task.sleep(for: .milliseconds(250))
+        keyboard.pressReturn()
+        try? await Task.sleep(for: .milliseconds(200))
+        guard store.chat?.messages.count == 4, store.draft.isEmpty else { print("Lost input after closing the browser"); exit(62) }
+        print("Drafting during generation, Send button, click to focus, restored drafts, sheet and browser dismissal passed")
         let folder = store.location.deletingLastPathComponent()
         if UUID(uuidString: folder.lastPathComponent) != nil { try? FileManager.default.removeItem(at: folder) }
         exit(0)
+    }
+}
+
+// Deliver input only to the temporary snapshot window. No system-wide key events.
+@MainActor private struct ChatKeyboard {
+    let window: NSWindow
+
+    var inputFrame: NSRect? {
+        guard let editor = window.firstResponder as? NSTextView, editor.isEditable else { return nil }
+        return editor.convert(editor.bounds, to: nil)
+    }
+
+    func press(_ character: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: character, charactersIgnoringModifiers: character,
+                isARepeat: false, keyCode: code)!
+            window.sendEvent(event)
+        }
+    }
+
+    func pressReturn(shift: Bool = false) { press("\r", code: 36, modifiers: shift ? [.shift] : []) }
+
+    func typeHelp() {
+        for (letter, code) in zip("help", [UInt16(4), 14, 37, 35]) { press(String(letter), code: code) }
+    }
+
+    func click(at location: NSPoint) {
+        func event(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        let down = event(.leftMouseDown)
+        let up = event(.leftMouseUp)
+        if !window.isKeyWindow, let target = window.contentView?.superview?.hitTest(location) {
+            // A background window normally consumes the first click to activate the app.
+            target.mouseDown(with: down)
+            target.mouseUp(with: up)
+        } else {
+            NSApp.postEvent(up, atStart: true)
+            window.sendEvent(down)
+        }
     }
 }
 #endif

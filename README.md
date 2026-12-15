@@ -27,7 +27,9 @@ Local AI included. No account or API key required to get started.</p>
 2. Drag **Luma** into **Applications**. If upgrading, quit the older copy first and choose **Replace**.
 3. Eject the disk image and open **Luma** from Applications.
 
-Your existing Luma library opens in 1.1. The first response can take a little longer as the model loads. No Terminal, separate model download or subscription is required.
+**Updating to 1.1.1** fixes typing after your first message. You can draft a follow-up while Luma replies, then press Return when it's finished. Copy any unsent drafts before quitting. Saved chats and tasks carry over.
+
+The first response can take a little longer as the model loads. No Terminal, separate model download or subscription is required.
 
 **First launch.** The build is ad-hoc signed and has no Apple notarization. If macOS cannot verify the developer, confirm that you trust the download. After trying to open Luma, go to **System Settings → Privacy & Security**, find Luma under Security and choose **Open Anyway** if available. Follow [Apple’s guidance](https://support.apple.com/en-us/102445). If macOS reports malware or a damaged file, stop and check the download.
 
@@ -128,7 +130,7 @@ The first build downloads and verifies pinned model and llama.cpp sources. A bar
 | Command | Coverage |
 | --- | --- |
 | `Scripts/test.sh` | Offline checks for storage, reminders, planning, work, API payloads, browser policy, documents and OCR |
-| `Scripts/test.sh --app` | Temporary app window, keyboard controls, reminders, local document Q&A and cancellation |
+| `Scripts/test.sh --app` | Temporary app window, follow-up typing and focus, keyboard controls, reminders, local document Q&A and cancellation |
 | `Scripts/test.sh --work` | Sample inbox, on-device reply drafting and work Q&A without a real account |
 | `Scripts/test.sh --connectors` | Public Google calendar and GitHub requests, plus local sign-in callbacks with simulated tokens |
 | `Scripts/test.sh --web` | Connector checks, live web search, background research, form fixture, takeover and stop |

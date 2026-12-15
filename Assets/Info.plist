@@ -7,8 +7,8 @@
 <key>CFBundleDisplayName</key><string>Luma</string>
 <key>CFBundleIdentifier</key><string>studio.luma.personal-assistant</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>1.1</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>1.1.1</string>
 <key>CFBundleIconFile</key><string>Luma.icns</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

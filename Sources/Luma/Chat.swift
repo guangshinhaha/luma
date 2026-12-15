@@ -77,7 +77,6 @@ import SwiftUI
 
 @MainActor struct Composer: View {
     @Bindable var store: Store
-    @FocusState private var focused: Bool
     @State private var sources = false
     @State private var actions = false
 
@@ -122,11 +121,11 @@ import SwiftUI
                 option(row[0], row[1]) {
                     actions = false
                     store.draft = row[2] + (row[2].hasSuffix(" ") ? store.draft : "")
-                    focused = true
+                    store.focus += 1
                 }
             }
             if store.webAllowed && store.attachments.isEmpty {
-                option("calendar.badge.clock","Schedule research") { actions = false; store.draft = "/schedule " + store.draft; focused = true }
+                option("calendar.badge.clock","Schedule research") { actions = false; store.draft = "/schedule " + store.draft; store.focus += 1 }
             }
             if store.online && store.attachments.isEmpty {
                 option("cloud","Ask OpenAI…") { actions = false; store.send("/openai " + store.draft) }
@@ -152,25 +151,17 @@ import SwiftUI
                     Text("Using the first \(12000 / store.attachments.count) characters per source.").captionStyle()
                 }
             }
-            TextField("", text: $store.draft, axis: .vertical)
-                .accessibilityLabel("Ask Luma anything")
-                .textFieldStyle(.plain).font(.system(size: 17))
-                .background(alignment: .leading) {
-                    if store.draft.isEmpty { Text("Ask Luma anything…").font(.system(size: 17)).foregroundStyle(Ink.faint) }
+            ChatInput(text: $store.draft, focus: store.focus) {
+                if store.canSend { store.send() }
+            }
+            .id(store.route)
+            .background(alignment: .topLeading) {
+                if store.draft.isEmpty {
+                    Text("Ask Luma anything…").font(.system(size: 17)).foregroundStyle(Ink.faint)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                .lineLimit(1...5).focused($focused).padding(.leading, 5).padding(.top, 5)
-                .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) {
-                        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
-                            editor.insertText("\n", replacementRange: editor.selectedRange())
-                        } else {
-                            store.draft.append("\n")
-                        }
-                        return .handled
-                    }
-                    if store.canSend { store.send() }
-                    return .handled
-                }
+            }
+            .padding(.leading, 5).padding(.top, 5)
             Spacer(minLength: 2).frame(height: store.route == .home ? 10 : 0)
             HStack(spacing: 6) {
                 Button { sources = true } label: {
@@ -191,7 +182,7 @@ import SwiftUI
                     let active = WebPlan.parse(store.draft) != nil || store.draft.hasPrefix("/web")
                     IconButton("globe", active ? "Web task · Click to keep this offline" : "Ask Luma to browse", size: 16) {
                         store.draft = WebPlan.toggle(store.draft)
-                        focused = true
+                        store.focus += 1
                     }.foregroundStyle(active ? Ink.blue : Ink.muted).background(active ? Ink.selected : .clear, in: Circle())
                 }
                 Spacer(minLength: 1)
@@ -208,17 +199,30 @@ import SwiftUI
                     .accessibilityLabel(store.generating == nil ? "Send" : "Stop")
             }.foregroundStyle(Ink.muted)
         }.padding(15)
-            .background(.white, in: RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Ink.primary.opacity(0.08)))
+            .background {
+                RoundedRectangle(cornerRadius: 22).fill(.white)
+                    .onTapGesture { store.focus += 1 }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Ink.primary.opacity(0.08)).allowsHitTesting(false))
             .shadow(color: Ink.primary.opacity(0.09), radius: 18, y: 7)
             .shadow(color: Ink.primary.opacity(0.045), radius: 3, y: 1)
-            .onAppear { focused = true }.onChange(of: store.focus) { focused = true }
     }
 }
 
 @MainActor struct Conversation: View {
     var store: Store
     @State private var atEnd = true
+    private var inputHint: String {
+        if store.generating != nil && !store.draft.isEmpty {
+            return "You can send this draft when the reply finishes."
+        }
+        if store.draft.clean.lowercased().hasPrefix("/openai") { return "OpenAI · Review before sending" }
+        if store.attachments.isEmpty && WebPlan.parse(store.draft) != nil {
+            return store.webAllowed ? "Web task · Click the globe to keep this offline" : "Web tasks are off · Use /local to stay offline"
+        }
+        return "AI can make mistakes. Check important details."
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Divider()
@@ -273,8 +277,11 @@ import SwiftUI
                     }
             }
             Composer(store: store).frame(maxWidth: Layout.column).padding(.horizontal, 38).padding(.top, 10)
-            Text(store.draft.clean.lowercased().hasPrefix("/openai") ? "OpenAI · Review before sending" : WebPlan.parse(store.draft) != nil && store.attachments.isEmpty ? (store.webAllowed ? "Web task · Click the globe to keep this offline" : "Web tasks are off · Use /local to stay offline") : "AI can make mistakes. Check important details.").captionStyle().padding(.vertical, 12)
+            Text(inputHint).captionStyle().padding(.vertical, 12)
         }.dropDestination(for: URL.self) { urls, _ in store.attach(urls.filter(\.isFileURL)); return true }
+            .onChange(of: store.showBrowser && store.browser?.chatID == store.route.chatID) {
+                if !store.showBrowser { store.focus += 1 }
+            }
     }
 }
 

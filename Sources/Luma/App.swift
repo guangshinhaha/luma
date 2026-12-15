@@ -155,7 +155,10 @@ import UserNotifications
             }
         }
         .foregroundStyle(Ink.primary).tint(Ink.blue)
-        .sheet(item: $store.panel, onDismiss: { store.reviewing = nil }) { panel in Sheet(store: store, panel: panel).preferredColorScheme(.light) }
+        .sheet(item: $store.panel, onDismiss: {
+            store.reviewing = nil
+            store.focus += 1
+        }) { panel in Sheet(store: store, panel: panel).preferredColorScheme(.light) }
         .alert("Luma", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
         } message: { Text(store.error ?? "") }
